@@ -1,1 +1,265 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>PricePulse NG</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
 
+  <style>
+    body { margin:0; font-family:Arial; background:#0b0f19; color:white; }
+
+    header {
+      background:#111827;
+      padding:15px;
+      text-align:center;
+      font-size:20px;
+      font-weight:bold;
+    }
+
+    input, button {
+      padding:10px;
+      margin:5px;
+      border-radius:6px;
+      border:none;
+    }
+
+    button {
+      background:#4ade80;
+      cursor:pointer;
+      font-weight:bold;
+    }
+
+    .box {
+      background:#111827;
+      margin:10px;
+      padding:10px;
+      border-radius:10px;
+    }
+
+    #adminPanel {
+      display:none;
+      background:#1f2937;
+      padding:10px;
+      margin:10px;
+      border-radius:10px;
+    }
+
+    .badge {
+      color:#facc15;
+      font-weight:bold;
+    }
+  </style>
+</head>
+
+<body>
+
+<header>🌍 PricePulse NG</header>
+
+<!-- LOGIN -->
+<div class="box">
+  <h3>User Login</h3>
+  <p id="status">Not logged in</p>
+
+  <input id="email" placeholder="Email"><br>
+  <input id="password" type="password" placeholder="Password"><br>
+
+  <button onclick="signUp()">Sign Up</button>
+  <button onclick="login()">Login</button>
+  <button onclick="logout()">Logout</button>
+</div>
+
+<!-- SEARCH -->
+<div class="box">
+  <h3>Search Prices</h3>
+  <input id="searchBox" placeholder="Search item...">
+  <button onclick="search()">Search</button>
+</div>
+
+<!-- SUBMIT -->
+<div class="box">
+  <h3>Submit Price</h3>
+
+  <input id="item" placeholder="Item"><br>
+  <input id="price" placeholder="Price"><br>
+  <input id="location" placeholder="Location"><br>
+  <input id="category" placeholder="Category"><br>
+
+  <button onclick="addItem()">Submit</button>
+</div>
+
+<!-- ADMIN DASHBOARD -->
+<div id="adminPanel">
+  <h3>🛠 Admin Dashboard</h3>
+  <p>You can manage all posts</p>
+</div>
+
+<!-- LIVE DATA -->
+<div class="box">
+  <h3>Live Prices</h3>
+  <div id="list"></div>
+</div>
+
+<!-- FIREBASE -->
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+
+<script>
+// 🔥 FIREBASE CONFIG
+const firebaseConfig = {
+  apiKey: "AIzaSyD6Cfuu8uJFnWZBfObJZsGeldFtlHDGaus",
+  authDomain: "pricepulse-ng.firebaseapp.com",
+  projectId: "pricepulse-ng",
+  storageBucket: "pricepulse-ng.firebasestorage.app",
+  messagingSenderId: "1009595630404",
+  appId: "1:1009595630404:web:d549f9dec17c84d2db4d11"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const db = firebase.firestore();
+const auth = firebase.auth();
+
+// 👑 YOUR ADMIN EMAIL
+const ADMIN_EMAIL = "uayomide365@gmail.com";
+
+let allData = [];
+let verifiedUsers = {};
+let isAdmin = false;
+
+// 📡 LOAD PRICES
+db.collection("prices").onSnapshot(snapshot=>{
+  allData = [];
+
+  snapshot.forEach(doc=>{
+    allData.push({
+      id: doc.id,
+      ...doc.data()
+    });
+  });
+
+  render(allData);
+});
+
+// 👤 LOAD USERS (VERIFICATION)
+db.collection("users").onSnapshot(snapshot=>{
+  verifiedUsers = {};
+
+  snapshot.forEach(doc=>{
+    verifiedUsers[doc.id] = doc.data().verified;
+  });
+});
+
+// 🖥 RENDER DATA
+function render(data){
+  let html = "";
+
+  data.forEach(d=>{
+
+    let badge = "";
+    if(verifiedUsers[d.userId]){
+      badge = " 🏅 <span class='badge'>Verified</span>";
+    }
+
+    html += `
+      <div class="box">
+        <b>${d.item}</b><br>
+        💰 ${d.price}<br>
+        📍 ${d.location}<br>
+        🏷️ ${d.category}<br>
+        👤 ${d.user || "Unknown"} ${badge}
+
+        ${isAdmin ? `<br><button onclick="deleteItem('${d.id}')" style="background:red;color:white;">Delete</button>` : ""}
+      </div>
+    `;
+  });
+
+  document.getElementById("list").innerHTML = html;
+}
+
+// 🔐 SIGN UP
+function signUp(){
+  auth.createUserWithEmailAndPassword(email.value, password.value)
+  .then(()=>alert("Account created"))
+  .catch(e=>alert(e.message));
+}
+
+// 🔑 LOGIN
+function login(){
+  auth.signInWithEmailAndPassword(email.value, password.value)
+  .then(()=>alert("Login successful"))
+  .catch(e=>alert(e.message));
+}
+
+// 🚪 LOGOUT
+function logout(){
+  auth.signOut();
+}
+
+// 👤 AUTH STATE
+auth.onAuthStateChanged(user=>{
+  if(user){
+    status.innerText = "Logged in as " + user.email;
+
+    db.collection("users").doc(user.uid).set({
+      email: user.email,
+      verified: false
+    }, { merge:true });
+
+    if(user.email === ADMIN_EMAIL){
+      isAdmin = true;
+      adminPanel.style.display = "block";
+    }
+
+  } else {
+    status.innerText = "Not logged in";
+    isAdmin = false;
+    adminPanel.style.display = "none";
+  }
+});
+
+// ➕ ADD PRICE
+function addItem(){
+
+  const user = auth.currentUser;
+
+  if(!user){
+    alert("Login required!");
+    return;
+  }
+
+  db.collection("prices").add({
+    item: item.value,
+    price: price.value,
+    location: location.value,
+    category: category.value,
+    user: user.email,
+    userId: user.uid,
+    time: Date.now()
+  });
+
+  alert("Price submitted!");
+}
+
+// 🔍 SEARCH
+function search(){
+  let val = searchBox.value.toLowerCase();
+
+  let filtered = allData.filter(d =>
+    d.item.toLowerCase().includes(val) ||
+    d.location.toLowerCase().includes(val)
+  );
+
+  render(filtered);
+}
+
+// 🗑 DELETE (ADMIN ONLY)
+function deleteItem(id){
+  if(!isAdmin) return;
+
+  db.collection("prices").doc(id).delete();
+}
+
+</script>
+
+</body>
+  </html>
